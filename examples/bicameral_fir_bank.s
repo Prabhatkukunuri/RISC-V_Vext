@@ -39,21 +39,31 @@
         addi    a4, zero, 1024          # taps
         lui     a5, 1                   # a5 = 4096
         addi    a5, a5, 124             #    + 124 = 4220 bytes per frame
-        vsetvli t0, zero, e32, m8, ta, ma   # vl = VLMAX = 32
+        addi    a6, zero, 32            # 32 output samples per channel (n = 0..31)
 channel:
-        vmv.v.i v8, 0                   # acc[0..31] = 0
+        addi    a7, a1, 0               # x[c][offset]
+        addi    t5, a2, 0               # y[c][offset]
+        addi    t6, a6, 0               # samples left in this channel
+strip:
+        vsetvli t0, t6, e32, m8, ta, ma # vl = min(samples_left, VLMAX)
+        vmv.v.i v8, 0                   # acc[0..vl-1] = 0
         addi    t1, a0, 0               # t1 = &h[0]
-        addi    t2, a1, 0               # t2 = &x[c][0]
+        addi    t2, a7, 0               # t2 = &x[c][offset]
         addi    t3, a4, 0               # t3 = taps left
 tap:
         lw      t4, 0(t1)               # h[k]                 (scalar)
-        vle32.v v16, (t2)               # x[c][k .. k+31]      (vector)
-        vmacc.vx v8, t4, v16            # acc += h[k] * x[c][k ..]
+        vle32.v v16, (t2)               # x[c][offset+k .. offset+k+vl-1]
+        vmacc.vx v8, t4, v16            # acc += h[k] * x[c][offset+k ..]
         addi    t1, t1, 4
         addi    t2, t2, 4
         addi    t3, t3, -1
         bne     t3, zero, tap
-        vse32.v v8, (a2)                # y[c][0..31] = acc
+        vse32.v v8, (t5)                # y[c][offset..offset+vl-1] = acc
+        slli    t4, t0, 2               # vl * 4 bytes
+        add     a7, a7, t4
+        add     t5, t5, t4
+        sub     t6, t6, t0
+        bne     t6, zero, strip
         add     a1, a1, a5              # next frame
         addi    a2, a2, 128             # next output row
         addi    a3, a3, -1
